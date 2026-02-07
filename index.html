@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nature 7.0 - Physics-Based Real-Time Weather</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #010205;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            overflow: hidden;
+            color: white;
+            cursor: none;
+        }
+
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(to bottom, #1d8ed6 0%, #b0defa 100%);
+            transition: background 3s ease;
+        }
+
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        #custom-cursor {
+            position: fixed;
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 9999;
+            transition: transform 0.1s ease;
+            mix-blend-mode: difference;
+        }
+
+        #custom-cursor.active {
+            transform: scale(1.5);
+            border-color: rgba(78, 176, 233, 1);
+        }
+
+        .menu-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 44px;
+            height: 44px;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(15px);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            z-index: 500;
+            transition: 0.3s;
+        }
+
+        .menu-btn:hover {
+            background: rgba(0, 0, 0, 0.7);
+            transform: scale(1.05);
+        }
+
+        .menu-btn span {
+            width: 20px;
+            height: 2px;
+            background: white;
+            margin: 2.5px 0;
+            transition: 0.3s;
+        }
+
+        .menu-btn.open span:nth-child(1) {
+            transform: translateY(7px) rotate(45deg);
+        }
+
+        .menu-btn.open span:nth-child(2) {
+            opacity: 0;
+        }
+
+        .menu-btn.open span:nth-child(3) {
+            transform: translateY(-7px) rotate(-45deg);
+        }
+
+        .ui-panel {
+            position: absolute;
+            top: 0;
+            right: -400px;
+            width: 360px;
+            height: 100vh;
+            background: rgba(0, 5, 15, 0.98);
+            backdrop-filter: blur(50px);
+            padding: 80px 25px 40px;
+            z-index: 450;
+            box-shadow: -20px 0 50px rgba(0, 0, 0, 0.6);
+            transition: right 0.6s cubic-bezier(0.19, 1, 0.22, 1);
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+            overflow-y: auto;
+        }
+
+        .ui-panel.open {
+            right: 0;
+        }
+
+        .ui-panel::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .ui-panel::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .ui-panel::-webkit-scrollbar-thumb {
+            background: rgba(78, 176, 233, 0.5);
+            border-radius: 3px;
+        }
+
+        h2 {
+            margin: 0 0 20px 0;
+            font-size: 10px;
+            font-weight: 900;
+            letter-spacing: 4px;
+            color: #4eb0e9;
+            text-align: center;
+            text-transform: uppercase;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 15px;
+        }
+
+        .section-label {
+            font-size: 9px;
+            font-weight: bold;
+            color: #4eb0e9;
+            margin: 20px 0 10px;
+            text-transform: uppercase;
+            border-left: 3px solid #4eb0e9;
+            padding-left: 8px;
+        }
+
+        .control-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 9px;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+            opacity: 0.7;
+            letter-spacing: 1px;
+        }
+
+        label span {
+            font-weight: bold;
+            color: #fff;
+            font-size: 10px;
+        }
+
+        input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+            accent-color: #4eb0e9;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            background: #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(78, 176, 233, 0.5);
+        }
+
+        input[type="range"]:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .btn-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            margin-bottom: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            padding: 3px;
+            border-radius: 10px;
+        }
+
+        .btn-group button {
+            flex: 1;
+            min-width: 60px;
+            padding: 10px 2px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.4);
+            cursor: pointer;
+            font-size: 8px;
+            font-weight: 800;
+            transition: 0.2s;
+        }
+
+        .btn-group button.active {
+            background: #fff;
+            color: #000;
+        }
+
+        .btn-group button:hover:not(.active) {
+            background: rgba(255, 255, 255, 0.1);
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        .sync-box {
+            background: rgba(78, 176, 233, 0.1);
+            border: 1px solid rgba(78, 176, 233, 0.3);
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+
+        .sync-status {
+            font-size: 9px;
+            line-height: 1.8;
+            margin-bottom: 10px;
+            color: #fff;
+        }
+
+        .sync-status .highlight {
+            color: #4eb0e9;
+            font-weight: bold;
+        }
+
+        .action-btn {
+            width: 100%;
+            padding: 14px;
+            border-radius: 12px;
+            border: none;
+            background: #4eb0e9;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            font-size: 10px;
+        }
+
+        .action-btn:hover {
+            background: #3a9dd1;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(78, 176, 233, 0.4);
+        }
+
+        .action-btn.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            margin-top: 10px;
+        }
+
+        .action-btn.secondary:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .action-btn:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .demo-cities {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .demo-cities button {
+            padding: 12px 8px;
+            border: 1px solid rgba(78, 176, 233, 0.3);
+            border-radius: 8px;
+            background: rgba(78, 176, 233, 0.05);
+            color: white;
+            cursor: pointer;
+            font-size: 9px;
+            font-weight: bold;
+            transition: 0.2s;
+            text-align: center;
+        }
+
+        .demo-cities button:hover {
+            background: rgba(78, 176, 233, 0.2);
+            border-color: rgba(78, 176, 233, 0.6);
+        }
+
+        .demo-cities button.active {
+            background: rgba(78, 176, 233, 0.4);
+            border-color: #4eb0e9;
+        }
+
+        #msg-box {
+            position: fixed;
+            top: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-size: 11px;
+            font-weight: bold;
+            border: 1px solid #4eb0e9;
+            z-index: 1000;
+            display: none;
+            backdrop-filter: blur(10px);
+        }
+
+        .loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-size: 14px;
+            letter-spacing: 2px;
+            backdrop-filter: blur(5px);
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(78, 176, 233, 0.3);
+            border-top-color: #4eb0e9;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .weather-hud {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            padding: 15px 20px;
+            border-radius: 12px;
+            font-size: 10px;
+            letter-spacing: 1px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 300;
+            min-width: 200px;
+        }
+
+        .weather-hud .location {
+            font-size: 14px;
+            font-weight: bold;
+            color: #4eb0e9;
+            margin-bottom: 10px;
+        }
+
+        .weather-hud .demo-badge {
+            display: inline-block;
+            background: rgba(255, 150, 0, 0.8);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 8px;
+            margin-left: 8px;
+            letter-spacing: 1px;
+        }
+
+        .weather-hud .data-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .weather-hud .data-row:last-child {
+            border: none;
+        }
+
+        .weather-hud .label {
+            color: rgba(255, 255, 255, 0.6);
+        }
+
+        .weather-hud .value {
+            color: white;
+            font-weight: bold;
+        }
+
+        .auto-sync-indicator {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 200, 100, 0.2);
+            border: 1px solid rgba(0, 255, 100, 0.4);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 9px;
+            letter-spacing: 1px;
+            display: none;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .auto-sync-indicator.active {
+            display: flex;
+        }
+
+        .auto-sync-indicator .pulse {
+            width: 8px;
+            height: 8px;
+            background: #0f0;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 0.3;
+                transform: scale(1);
+            }
+
+            50% {
+                opacity: 1;
+                transform: scale(1.2);
+            }
+        }
+
+        .debug-overlay {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-family: monospace;
+            font-size: 10px;
+            color: #0f0;
+            pointer-events: none;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 12px;
+            border-radius: 10px;
+            display: none;
+            z-index: 300;
+            line-height: 1.6;
+            border: 1px solid rgba(0, 255, 0, 0.3);
+            max-width: 300px;
+        }
+
+        .toggle-switch {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 15px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+        }
+
+        .toggle-switch label {
+            margin: 0;
+            opacity: 1;
+        }
+
+        .toggle-switch input[type="checkbox"] {
+            width: 40px;
+            height: 20px;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            position: relative;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        .toggle-switch input[type="checkbox"]:checked {
+            background: #4eb0e9;
+        }
+
+        .toggle-switch input[type="checkbox"]::before {
+            content: '';
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: white;
+            top: 2px;
+            left: 2px;
+            transition: 0.3s;
+        }
+
+        .toggle-switch input[type="checkbox"]:checked::before {
+            left: 22px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="custom-cursor"></div>
+
+    <div id="loading" class="loading-overlay">
+        <div class="loading-spinner"></div>
+        <div>SYNCHRONIZING ATMOSPHERE...</div>
+    </div>
+
+    <div id="msg-box"></div>
+
+    <div id="canvas-container">
+        <div class="menu-btn" id="menu-btn" onclick="toggleMenu()">
+            <span></span><span></span><span></span>
+        </div>
+
+        <!-- リアルタイム天気HUD -->
+        <div class="weather-hud" id="weather-hud">
+            <div class="location">
+                <span id="hud-location">Demo Mode</span>
+                <span class="demo-badge" id="demo-badge" style="display:none;">DEMO</span>
+            </div>
+            <div class="data-row">
+                <span class="label">🌡️ Temperature</span>
+                <span class="value" id="hud-temp">--°C</span>
+            </div>
+            <div class="data-row">
+                <span class="label">💧 Humidity</span>
+                <span class="value" id="hud-humidity">--%</span>
+            </div>
+            <div class="data-row">
+                <span class="label">🌬️ Wind</span>
+                <span class="value" id="hud-wind">-- km/h</span>
+            </div>
+            <div class="data-row">
+                <span class="label">☁️ Coverage</span>
+                <span class="value" id="hud-clouds">--%</span>
+            </div>
+            <div class="data-row">
+                <span class="label">👁️ Visibility</span>
+                <span class="value" id="hud-visibility">-- km</span>
+            </div>
+        </div>
+
+        <!-- 自動同期インジケーター -->
+        <div class="auto-sync-indicator" id="auto-sync-indicator">
+            <div class="pulse"></div>
+            <div>AUTO-SYNC ACTIVE</div>
+        </div>
+
+        <div class="ui-panel" id="ui-panel">
+            <h2>Atmosphere Engine 7.0</h2>
+
+            <div class="sync-box">
+                <div class="sync-status" id="sync-status">
+                    <div class="data-row">
+                        <span class="label">📍 Location:</span>
+                        <span class="highlight" id="loc-name">Demo Mode</span>
+                    </div>
+                    <div class="data-row">
+                        <span class="label">🕐 Updated:</span>
+                        <span class="highlight" id="loc-time">Never</span>
+                    </div>
+                    <div class="data-row">
+                        <span class="label">🌐 Coords:</span>
+                        <span class="highlight" id="loc-coords">N/A</span>
+                    </div>
+                </div>
+                <button class="action-btn" onclick="syncRealWeather()" id="sync-btn">
+                    📡 GPS SYNC NOW
+                </button>
+
+                <div class="section-label" style="margin-top: 20px;">🌆 Demo Locations</div>
+                <div class="demo-cities">
+                    <button onclick="loadDemoCity('tokyo')">🗼 Tokyo</button>
+                    <button onclick="loadDemoCity('london')">🏰 London</button>
+                    <button onclick="loadDemoCity('newyork')">🗽 New York</button>
+                    <button onclick="loadDemoCity('paris')">🗼 Paris</button>
+                    <button onclick="loadDemoCity('dubai')">🏜️ Dubai</button>
+                    <button onclick="loadDemoCity('reykjavik')">❄️ Iceland</button>
+                </div>
+
+                <div class="toggle-switch">
+                    <label>🔄 Auto-Sync (5min)</label>
+                    <input type="checkbox" id="auto-sync-toggle" onchange="toggleAutoSync()">
+                </div>
+            </div>
+
+            <div class="section-label">🌍 Environment Control</div>
+            <div class="btn-group">
+                <button id="mode-auto" class="active" onclick="setMode('auto')">AUTO</button>
+                <button id="mode-manual" onclick="setMode('manual')">MANUAL</button>
+            </div>
+
+            <div id="manual-controls">
+                <div class="section-label">🌈 Season & Time</div>
+                <div class="btn-group">
+                    <button id="season-spring" onclick="setSeason('spring')">SPRING</button>
+                    <button id="season-summer" class="active" onclick="setSeason('summer')">SUMMER</button>
+                    <button id="season-autumn" onclick="setSeason('autumn')">AUTUMN</button>
+                    <button id="season-winter" onclick="setSeason('winter')">WINTER</button>
+                </div>
+                <div class="btn-group">
+                    <button id="time-day" class="active" onclick="setTime('day')">DAY</button>
+                    <button id="time-sunset" onclick="setTime('sunset')">SUNSET</button>
+                    <button id="time-night" onclick="setTime('night')">NIGHT</button>
+                </div>
+
+                <div class="section-label">☁️ Cloud Physics</div>
+                <div class="control-group">
+                    <label>Coverage / 雲量 <span id="val-clouds">40%</span></label>
+                    <input type="range" id="range-clouds" min="0" max="100" value="40" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Scale / 規模 <span id="val-cscale">1.0x</span></label>
+                    <input type="range" id="range-cscale" min="10" max="250" value="100" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Formation / 生成速度 <span id="val-evap">1.5x</span></label>
+                    <input type="range" id="range-evap" min="10" max="500" value="150" oninput="updateUI()">
+                </div>
+
+                <div class="section-label">🌧️ Weather Conditions</div>
+                <div class="control-group">
+                    <label>Temperature / 気温 <span id="val-temp">20°C</span></label>
+                    <input type="range" id="range-temp" min="-30" max="45" value="20" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Humidity / 湿度 <span id="val-humidity">60%</span></label>
+                    <input type="range" id="range-humidity" min="0" max="100" value="60" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Wind Speed / 風速 <span id="val-wind">15 km/h</span></label>
+                    <input type="range" id="range-wind" min="0" max="150" value="15" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Wind Direction / 風向 <span id="val-winddir">90°</span></label>
+                    <input type="range" id="range-winddir" min="0" max="359" value="90" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Precipitation / 降水 <span id="val-precip">30%</span></label>
+                    <input type="range" id="range-precip" min="0" max="100" value="30" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Visibility / 視程 <span id="val-visibility">10 km</span></label>
+                    <input type="range" id="range-visibility" min="0" max="50" value="10" oninput="updateUI()">
+                </div>
+                <div class="control-group">
+                    <label>Lightning / 雷 <span id="val-light">10%</span></label>
+                    <input type="range" id="range-light" min="0" max="100" value="10" oninput="updateUI()">
+                </div>
+            </div>
+
+            <div class="section-label">🎨 Visual Settings</div>
+            <div class="control-group">
+                <label>Sharpness <span id="val-sharpness">150</span></label>
+                <input type="range" id="range-sharpness" min="10" max="400" value="150" oninput="updateUI()">
+            </div>
+            <div class="control-group">
+                <label>Shadow Depth <span id="val-shadow">70%</span></label>
+                <input type="range" id="range-shadow" min="0" max="100" value="70" oninput="updateUI()">
+            </div>
+
+            <div class="section-label">⚙️ System</div>
+            <div class="toggle-switch">
+                <label>🎮 Mouse Interaction</label>
+                <input type="checkbox" id="interact-toggle" checked onchange="updateUI()">
+            </div>
+            <div class="toggle-switch">
+                <label>🐛 Debug Mode</label>
+                <input type="checkbox" id="debug-toggle" onchange="updateUI()">
+            </div>
+
+            <button class="action-btn secondary" onclick="resetToDefaults()">
+                🔄 RESET TO DEFAULTS
+            </button>
+        </div>
+
+        <div class="debug-overlay" id="debug-overlay"></div>
+
+        <canvas id="cloudCanvas"></canvas>
+    </div>
+
+    <script>
+        // ========== グローバル設定 ==========
+        const canvas = document.getElementById('cloudCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const container = document.getElementById('canvas-container');
+
+        let clouds = [], particles = [], stars = [], fogParticles = [];
+        let animationId, lightningFlash = 0;
+        let timeOfDay = 'day', currentSeason = 'summer';
+        let isDebug = false, isInteractive = true;
+        let mouseX = 0, mouseY = 0, isMouseActive = false;
+        let controlMode = 'auto';
+        let autoSyncInterval = null;
+        let lastSyncTime = null;
+        let isDemoMode = true;
+        let currentDemoCity = null;
+
+        // デモ都市データ
+        const demoCities = {
+            tokyo: {
+                name: 'Tokyo, Japan',
+                coords: { lat: 35.68, lon: 139.69 },
+                description: '🗼 Clear summer day'
+            },
+            london: {
+                name: 'London, UK',
+                coords: { lat: 51.51, lon: -0.13 },
+                description: '🏰 Cloudy & rainy'
+            },
+            newyork: {
+                name: 'New York, USA',
+                coords: { lat: 40.71, lon: -74.01 },
+                description: '🗽 Partly cloudy'
+            },
+            paris: {
+                name: 'Paris, France',
+                coords: { lat: 48.86, lon: 2.35 },
+                description: '🗼 Light breeze'
+            },
+            dubai: {
+                name: 'Dubai, UAE',
+                coords: { lat: 25.20, lon: 55.27 },
+                description: '🏜️ Hot & sunny'
+            },
+            reykjavik: {
+                name: 'Reykjavik, Iceland',
+                coords: { lat: 64.13, lon: -21.94 },
+                description: '❄️ Cold & windy'
+            }
+        };
+
+        // 物理パラメータ
+        let config = {
+            cloudCover: 40,
+            temperature: 20,
+            humidity: 60,
+            windSpeed: 15,
+            windDirection: 90,
+            precipIntensity: 30,
+            visibility: 10,
+            lightFreq: 10,
+            cloudScale: 1.0,
+            sharpness: 150,
+            shadowDepth: 0.7,
+            evapSpeed: 1.5,
+            precipScale: 1.0,
+            lightScale: 1.5,
+            fogDensity: 0
+        };
+
+        // リアルタイム天気データ
+        let realWeatherData = {
+            location: 'Demo Mode',
+            coords: 'N/A',
+            temperature: null,
+            humidity: null,
+            windSpeed: null,
+            windDirection: null,
+            cloudCover: null,
+            visibility: null,
+            precipitation: null,
+            weatherCode: null,
+            isDay: true,
+            updateTime: null
+        };
+
+        const schemes = {
+            spring: {
+                day: ["#8ea6d0", "#f7cfe1"],
+                sunset: ["#d4a5a5", "#ffccd5"],
+                night: ["#1a0c2e", "#3a0842"],
+                ambient: [230, 180, 200],
+                cloud: [255, 255, 255]
+            },
+            summer: {
+                day: ["#1d8ed6", "#b0defa"],
+                sunset: ["#ff6b35", "#f7931e"],
+                night: ["#000308", "#081a3a"],
+                ambient: [140, 185, 215],
+                cloud: [255, 255, 255]
+            },
+            autumn: {
+                day: ["#004e92", "#00b4db"],
+                sunset: ["#ee5a24", "#fdbb2d"],
+                night: ["#0f0c29", "#302b63"],
+                ambient: [170, 110, 80],
+                cloud: [255, 250, 240]
+            },
+            winter: {
+                day: ["#455a64", "#cfd8dc"],
+                sunset: ["#757f9a", "#d7dde8"],
+                night: ["#000000", "#434343"],
+                ambient: [100, 110, 130],
+                cloud: [240, 245, 255]
+            }
+        };
+
+        // ========== ユーティリティ ==========
+        function randomGaussian(mean, stdDev) {
+            let u = 0, v = 0;
+            while (u === 0) u = Math.random();
+            while (v === 0) v = Math.random();
+            return (Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v)) * stdDev + mean;
+        }
+
+        function randRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        function showMessage(text) {
+            const box = document.getElementById('msg-box');
+            if (box) {
+                box.innerText = text;
+                box.style.display = 'block';
+                setTimeout(() => { box.style.display = 'none'; }, 4000);
+            }
+        }
+
+        function distanceTo(x1, y1, x2, y2) {
+            return Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2));
+        }
+
+        function windToVector(direction, speed) {
+            const rad = (direction - 90) * Math.PI / 180;
+            return {
+                x: Math.cos(rad) * speed,
+                y: Math.sin(rad) * speed
+            };
+        }
+
+        function getSeasonFromMonth(month) {
+            if (month >= 3 && month <= 5) return 'spring';
+            else if (month >= 6 && month <= 8) return 'summer';
+            else if (month >= 9 && month <= 11) return 'autumn';
+            else return 'winter';
+        }
+
+        function getTimeOfDay(hour, isDay) {
+            if (!isDay) return 'night';
+            if (hour >= 17 && hour <= 19) return 'sunset';
+            return 'day';
+        }
+
+        // ========== クラス定義 ==========
+
+        class FogParticle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = randRange(100, 300);
+                this.alpha = config.fogDensity * randRange(0.05, 0.15);
+                this.drift = randRange(-0.2, 0.2);
+            }
+
+            update() {
+                const wind = windToVector(config.windDirection, config.windSpeed);
+                this.x += wind.x * 0.01 + this.drift;
+                this.y += wind.y * 0.01;
+
+                if (this.x > canvas.width + this.size) this.x = -this.size;
+                if (this.x < -this.size) this.x = canvas.width + this.size;
+                if (this.y > canvas.height + this.size) this.y = -this.size;
+                if (this.y < -this.size) this.y = canvas.height + this.size;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                const grad = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+                grad.addColorStop(0, 'rgba(200, 200, 200, 0.3)');
+                grad.addColorStop(1, 'rgba(200, 200, 200, 0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(this.x - this.size, this.y - this.size, this.size * 2, this.size * 2);
+                ctx.restore();
+            }
+        }
+
+        class Particle {
+            constructor(isInitial = false) {
+                this.init(isInitial);
+            }
+
+            init(isInitial = false) {
+                const s = config.precipScale;
+                this.type = currentSeason;
+
+                if (config.temperature < 0) {
+                    this.type = 'winter';
+                } else if (config.temperature < 10 && currentSeason === 'winter') {
+                    this.type = Math.random() > 0.5 ? 'winter' : 'summer';
+                }
+
+                const baseSpeed = this.type === 'winter' ? randRange(1.2, 3.5) : randRange(25, 45);
+                this.speed = baseSpeed * s * (1 + config.windSpeed / 100);
+
+                this.x = Math.random() * (canvas.width + 4000) - 2000;
+                this.y = isInitial ? Math.random() * canvas.height : -400;
+                this.size = randRange(4, 10) * s;
+                this.alpha = randRange(0.2, 0.6) * (config.visibility / 10);
+                this.swing = randRange(0.01, 0.03);
+                this.rot = Math.random() * Math.PI * 2;
+                this.rotSpeed = randRange(-0.06, 0.06);
+            }
+
+            update() {
+                const wind = windToVector(config.windDirection, config.windSpeed);
+                this.y += this.speed;
+                this.x += wind.x * 0.5;
+
+                if (this.type !== 'summer') {
+                    this.rot += this.rotSpeed;
+                    this.x += Math.sin(this.y * this.swing) * 2.5;
+                }
+
+                if (this.y > canvas.height + 200) this.init(false);
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.translate(this.x, this.y);
+
+                if (this.type === 'spring') {
+                    ctx.rotate(this.rot);
+                    ctx.fillStyle = "#ffb7c5";
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, this.size, this.size / 2, 0.5, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (this.type === 'autumn') {
+                    ctx.rotate(this.rot);
+                    ctx.fillStyle = Math.random() > 0.5 ? "#d84315" : "#fb8c00";
+                    ctx.beginPath();
+                    ctx.moveTo(0, -this.size);
+                    ctx.lineTo(this.size, 0);
+                    ctx.lineTo(0, this.size);
+                    ctx.lineTo(-this.size, 0);
+                    ctx.fill();
+                } else if (this.type === 'winter') {
+                    ctx.fillStyle = "#fff";
+                    ctx.beginPath();
+                    ctx.arc(0, 0, this.size / 2, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#fff";
+                    ctx.lineWidth = 0.5;
+                    for (let i = 0; i < 6; i++) {
+                        ctx.save();
+                        ctx.rotate(i * Math.PI / 3);
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        ctx.lineTo(0, this.size / 2);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                } else {
+                    const wind = windToVector(config.windDirection, config.windSpeed);
+                    const windTilt = wind.x * 0.45;
+                    ctx.strokeStyle = "#fff";
+                    ctx.lineWidth = 1.2 * config.precipScale;
+                    ctx.lineCap = 'round';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(windTilt, 40 * config.precipScale);
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        class Star {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height * 0.8;
+                this.size = Math.random() * 1.4 + 0.5;
+                this.twinkle = Math.random() * Math.PI;
+            }
+
+            update() {
+                this.twinkle += 0.02;
+            }
+
+            draw() {
+                const alpha = 0.3 + Math.sin(this.twinkle) * 0.4;
+                ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        class SunMoon {
+            draw() {
+                ctx.save();
+
+                if (timeOfDay === 'night') {
+                    ctx.fillStyle = "#fefcd7";
+                    ctx.shadowBlur = 40;
+                    ctx.shadowColor = "#fefcd7";
+                    ctx.beginPath();
+                    ctx.arc(canvas.width * 0.8, canvas.height * 0.2, 35, 0, Math.PI * 2);
+                    ctx.fill();
+                } else if (timeOfDay === 'sunset') {
+                    ctx.fillStyle = "#ff6b6b";
+                    ctx.shadowBlur = 100;
+                    ctx.shadowColor = "#ff4e50";
+                    ctx.beginPath();
+                    ctx.arc(canvas.width * 0.5, canvas.height * 0.85, 70, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    const brightness = 1 - (config.cloudCover / 200);
+                    ctx.fillStyle = "#fffce0";
+                    ctx.shadowBlur = 60 * brightness;
+                    ctx.shadowColor = "#fff";
+                    ctx.globalAlpha = 0.6 + brightness * 0.4;
+                    ctx.beginPath();
+                    ctx.arc(canvas.width * 0.15, canvas.height * 0.15, 45, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+        }
+        const sunMoon = new SunMoon();
+
+        // ========== 雲生成 ==========
+        function createCloudSprite(scale, isHeavy, color, altitude) {
+            const sprite = document.createElement('canvas');
+            const sCtx = sprite.getContext('2d');
+
+            const finalScale = scale * config.cloudScale;
+            const w = 800 * finalScale;
+            const h = 500 * finalScale;
+            sprite.width = w;
+            sprite.height = h;
+
+            const centerX = w / 2;
+            const centerY = h / 2;
+
+            const moistureFactor = config.humidity / 100;
+            const skewX = isHeavy ? randRange(0.9, 1.2) : randRange(1.1, 1.6) * moistureFactor;
+            const skewY = isHeavy ? randRange(0.7, 1.0) : randRange(0.4, 0.7);
+            const coreCount = isHeavy ? Math.floor(randRange(4, 6)) : Math.floor(randRange(6, 12));
+            const particleCount = Math.floor((isHeavy ? 50 : 25) * moistureFactor);
+
+            const [r, g, b] = color;
+
+            for (let i = 0; i < coreCount; i++) {
+                const cx = randomGaussian(centerX, 70 * finalScale * skewX);
+                const cy = randomGaussian(centerY, 30 * finalScale * skewY);
+                const influence = (isHeavy ? randRange(70, 110) : randRange(40, 70)) * finalScale;
+
+                for (let j = 0; j < particleCount; j++) {
+                    const px = randomGaussian(cx, influence * skewX);
+                    const py = randomGaussian(cy, influence * skewY);
+                    const dist = Math.sqrt(Math.pow(px - cx, 2) + Math.pow(py - cy, 2));
+
+                    const size = (randRange(70, 180) * finalScale) * (1 / (1 + dist * (0.006 / finalScale)));
+
+                    sCtx.save();
+                    sCtx.translate(px, py);
+                    sCtx.scale(randRange(1.1, 1.5), 0.85);
+
+                    const grad = sCtx.createRadialGradient(0, 0, 0, 0, 0, size / 2);
+                    const falloff = Math.max(0, 1 - (dist / (influence * 2.8)));
+                    const opacity = (isHeavy ? 0.48 : 0.28) * falloff * (config.sharpness / 100);
+
+                    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${Math.min(0.65, opacity)})`);
+                    grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${Math.min(0.25, opacity * 0.4)})`);
+                    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+
+                    sCtx.fillStyle = grad;
+                    sCtx.beginPath();
+                    sCtx.arc(0, 0, size / 2, 0, Math.PI * 2);
+                    sCtx.fill();
+                    sCtx.restore();
+                }
+            }
+
+            sCtx.globalCompositeOperation = 'source-atop';
+            const ambient = schemes[currentSeason].ambient;
+            const shadowGrad = sCtx.createLinearGradient(0, h * 0.1, 0, h * 0.95);
+            shadowGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+            shadowGrad.addColorStop(1, `rgba(${ambient[0]}, ${ambient[1]}, ${ambient[2]}, ${config.shadowDepth})`);
+            sCtx.fillStyle = shadowGrad;
+            sCtx.fillRect(0, 0, w, h);
+
+            return sprite;
+        }
+
+        class CloudInstance {
+            constructor(options = {}) {
+                this.isDead = false;
+                this.init(options);
+            }
+
+            init(options = {}) {
+                this.isHeavy = (config.cloudCover >= 70)
+                    ? Math.random() > 0.3
+                    : Math.random() > 0.8;
+
+                const r = Math.random();
+                this.scale = r < 0.5
+                    ? randRange(0.15, 0.45)
+                    : randRange(0.65, 1.4);
+
+                this.altitude = this.scale * 0.8 + 0.2;
+
+                this.sprite = createCloudSprite(
+                    this.scale,
+                    this.isHeavy,
+                    schemes[currentSeason].cloud,
+                    this.altitude
+                );
+                this.spriteWidth = this.sprite.width;
+                this.spriteHeight = this.sprite.height;
+
+                const yArea = randRange(0.05, 0.85) * canvas.height;
+
+                if (options.spawnAtEdge) {
+                    const buffer = 200;
+                    const wind = windToVector(config.windDirection, config.windSpeed);
+                    this.x = (wind.x >= 0)
+                        ? -this.spriteWidth - buffer
+                        : canvas.width + this.spriteWidth + buffer;
+                    this.y = yArea;
+                } else {
+                    this.x = Math.random() * canvas.width;
+                    this.y = yArea;
+                }
+
+                this.parallax = 0.4 + (this.altitude * 1.6);
+                const windEffect = config.windSpeed / 15;
+                this.baseSpeed = (this.scale * 0.18 + 0.12) * (windEffect + 0.3);
+
+                this.phase = Math.random() * Math.PI * 2;
+                this.opacity = 0;
+                this.targetOpacity = randRange(0.7, 1.0) * (config.visibility / 10);
+                this.age = 0;
+                this.lifeSpan = randRange(5000, 12000) / (config.evapSpeed / 1.5);
+                this.state = 'BIRTH';
+
+                this.mouseInfluence = 0;
+                this.turbulence = randRange(0, Math.PI * 2);
+            }
+
+            update() {
+                const wind = windToVector(config.windDirection, config.windSpeed);
+
+                this.x += wind.x * this.baseSpeed * this.parallax * 0.1;
+                this.y += wind.y * this.baseSpeed * this.parallax * 0.05;
+
+                this.turbulence += 0.01;
+                this.x += Math.sin(this.turbulence) * (config.windSpeed / 50);
+                this.y += Math.cos(this.turbulence * 0.7) * (config.windSpeed / 100);
+
+                this.phase += 0.005;
+                this.age++;
+
+                if (isInteractive && isMouseActive) {
+                    const cloudCenterX = this.x;
+                    const cloudCenterY = this.y;
+                    const dist = distanceTo(mouseX, mouseY, cloudCenterX, cloudCenterY);
+                    const influenceRadius = 200;
+
+                    if (dist < influenceRadius) {
+                        const strength = 1 - (dist / influenceRadius);
+                        this.mouseInfluence = strength * 30;
+
+                        const angle = Math.atan2(
+                            cloudCenterY - mouseY,
+                            cloudCenterX - mouseX
+                        );
+                        this.x += Math.cos(angle) * strength * 2;
+                        this.y += Math.sin(angle) * strength * 2;
+                    } else {
+                        this.mouseInfluence *= 0.95;
+                    }
+                }
+
+                if (this.state === 'BIRTH') {
+                    this.opacity += 0.02;
+                    if (this.opacity >= this.targetOpacity) {
+                        this.state = 'MATURE';
+                    }
+                } else if (this.state === 'MATURE') {
+                    const edgeBuffer = 3000;
+                    if (this.age > this.lifeSpan ||
+                        this.x > canvas.width + this.spriteWidth + edgeBuffer ||
+                        this.x < -this.spriteWidth - edgeBuffer ||
+                        this.y > canvas.height + this.spriteHeight + edgeBuffer ||
+                        this.y < -this.spriteHeight - edgeBuffer) {
+                        this.state = 'DISSIPATING';
+                    }
+                } else if (this.state === 'DISSIPATING') {
+                    this.opacity -= 0.01 * config.evapSpeed;
+                    if (this.opacity <= 0) {
+                        this.destroy();
+                    }
+                }
+            }
+
+            draw() {
+                if (this.isDead) return;
+
+                ctx.save();
+                ctx.globalAlpha = this.opacity * (1 + lightningFlash * 0.4);
+
+                if (this.mouseInfluence > 0) {
+                    const wobble = Math.sin(this.phase * 2) * this.mouseInfluence * 0.1;
+                    ctx.translate(wobble, wobble * 0.5);
+                }
+
+                ctx.drawImage(
+                    this.sprite,
+                    this.x - this.spriteWidth / 2,
+                    this.y + Math.sin(this.phase) * 10
+                );
+
+                ctx.restore();
+            }
+
+            destroy() {
+                this.isDead = true;
+                if (this.sprite) {
+                    this.sprite.width = this.sprite.height = 0;
+                    this.sprite = null;
+                }
+            }
+        }
+
+        function drawFractalLightning(x, y, angle, depth, width) {
+            if (depth <= 0) return;
+
+            const len = randRange(50, 130) * (depth / 14) * config.lightScale;
+            const nx = x + len * Math.cos(angle) + randRange(-50, 50);
+            const ny = y + len * Math.sin(angle) + randRange(30, 70);
+
+            ctx.beginPath();
+            ctx.strokeStyle = `rgba(235, 255, 255, ${lightningFlash})`;
+            ctx.lineWidth = Math.max(1, width * config.lightScale);
+            ctx.shadowBlur = 45 * lightningFlash;
+            ctx.shadowColor = "#fff";
+            ctx.moveTo(x, y);
+            ctx.lineTo(nx, ny);
+            ctx.stroke();
+
+            if (Math.random() < 0.35) {
+                drawFractalLightning(nx, ny, angle + 0.8, depth - 1, width * 0.6);
+            }
+            if (Math.random() < 0.35) {
+                drawFractalLightning(nx, ny, angle - 0.8, depth - 1, width * 0.6);
+            }
+
+            drawFractalLightning(nx, ny, angle + randRange(-0.15, 0.15), depth - 1, width);
+        }
+
+        // ========== デモモード ==========
+        async function loadDemoCity(cityKey) {
+            const loading = document.getElementById('loading');
+            loading.style.display = 'flex';
+
+            currentDemoCity = cityKey;
+
+            // ボタンのアクティブ状態更新
+            document.querySelectorAll('.demo-cities button').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+
+            try {
+                const city = demoCities[cityKey];
+                const { lat, lon } = city.coords;
+
+                // 実際の天気データを取得
+                const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover,visibility,is_day&timezone=auto`;
+                const response = await fetch(weatherUrl);
+                const data = await response.json();
+                const cur = data.current;
+
+                // データ保存
+                realWeatherData = {
+                    location: city.name,
+                    coords: `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
+                    temperature: cur.temperature_2m,
+                    humidity: cur.relative_humidity_2m,
+                    windSpeed: cur.wind_speed_10m,
+                    windDirection: cur.wind_direction_10m,
+                    cloudCover: cur.cloud_cover,
+                    visibility: (cur.visibility || 10000) / 1000,
+                    weatherCode: cur.weather_code,
+                    isDay: cur.is_day === 1,
+                    updateTime: new Date()
+                };
+
+                isDemoMode = true;
+                document.getElementById('demo-badge').style.display = 'inline-block';
+
+                if (controlMode === 'auto') {
+                    applyRealWeatherData();
+                }
+
+                updateWeatherHUD();
+
+                document.getElementById('loc-name').innerText = city.name + ' (Demo)';
+                document.getElementById('loc-coords').innerText = realWeatherData.coords;
+                document.getElementById('loc-time').innerText = new Date().toLocaleTimeString('ja-JP');
+
+                lastSyncTime = new Date();
+                showMessage(`🌆 ${city.name} - ${city.description}`);
+
+            } catch (err) {
+                console.error('Demo load error:', err);
+                showMessage("❌ Failed to load demo city");
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        // ========== GPS天気同期 ==========
+        async function syncRealWeather() {
+            const loading = document.getElementById('loading');
+            const syncBtn = document.getElementById('sync-btn');
+
+            loading.style.display = 'flex';
+            syncBtn.disabled = true;
+
+            try {
+                const pos = await new Promise((resolve, reject) => {
+                    navigator.geolocation.getCurrentPosition(
+                        resolve,
+                        reject,
+                        { timeout: 10000, enableHighAccuracy: true }
+                    );
+                });
+
+                const { latitude: lat, longitude: lon } = pos.coords;
+
+                const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover,visibility,is_day&timezone=auto`;
+                const response = await fetch(weatherUrl);
+                const data = await response.json();
+                const cur = data.current;
+
+                const geoUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`;
+                const geoResponse = await fetch(geoUrl);
+                const geoData = await geoResponse.json();
+                const locationName = geoData.address.city ||
+                    geoData.address.town ||
+                    geoData.address.village ||
+                    "Unknown Location";
+
+                realWeatherData = {
+                    location: locationName,
+                    coords: `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
+                    temperature: cur.temperature_2m,
+                    humidity: cur.relative_humidity_2m,
+                    windSpeed: cur.wind_speed_10m,
+                    windDirection: cur.wind_direction_10m,
+                    cloudCover: cur.cloud_cover,
+                    visibility: (cur.visibility || 10000) / 1000,
+                    weatherCode: cur.weather_code,
+                    isDay: cur.is_day === 1,
+                    updateTime: new Date()
+                };
+
+                isDemoMode = false;
+                document.getElementById('demo-badge').style.display = 'none';
+
+                if (controlMode === 'auto') {
+                    applyRealWeatherData();
+                }
+
+                updateWeatherHUD();
+
+                document.getElementById('loc-name').innerText = locationName;
+                document.getElementById('loc-coords').innerText = realWeatherData.coords;
+                document.getElementById('loc-time').innerText = new Date().toLocaleTimeString('ja-JP');
+
+                lastSyncTime = new Date();
+                showMessage(`✅ ${locationName} - Weather synced successfully`);
+
+            } catch (err) {
+                console.error('GPS sync error:', err);
+
+                // GPS失敗時は自動的に東京のデモモードに
+                showMessage("📍 GPS unavailable - Loading Tokyo demo...");
+                setTimeout(() => {
+                    const tokyoBtn = document.querySelector('.demo-cities button');
+                    if (tokyoBtn) tokyoBtn.click();
+                }, 1500);
+            } finally {
+                loading.style.display = 'none';
+                syncBtn.disabled = false;
+            }
+        }
+
+        function applyRealWeatherData() {
+            if (!realWeatherData.temperature) return;
+
+            const now = new Date();
+            const month = now.getMonth() + 1;
+            const hour = now.getHours();
+
+            currentSeason = getSeasonFromMonth(month);
+            timeOfDay = getTimeOfDay(hour, realWeatherData.isDay);
+
+            config.temperature = realWeatherData.temperature;
+            config.humidity = realWeatherData.humidity;
+            config.windSpeed = realWeatherData.windSpeed;
+            config.windDirection = realWeatherData.windDirection;
+            config.cloudCover = realWeatherData.cloudCover;
+            config.visibility = realWeatherData.visibility;
+
+            const wc = realWeatherData.weatherCode;
+            if (wc >= 50 && wc <= 99) {
+                config.precipIntensity = wc >= 80 ? 80 : 50;
+            } else {
+                config.precipIntensity = 0;
+            }
+
+            config.lightFreq = (wc >= 95 && wc <= 99) ? 60 : 0;
+            config.fogDensity = config.visibility < 1 ? 0.8 :
+                config.visibility < 5 ? 0.4 : 0;
+
+            document.getElementById('range-temp').value = config.temperature;
+            document.getElementById('range-humidity').value = config.humidity;
+            document.getElementById('range-wind').value = config.windSpeed;
+            document.getElementById('range-winddir').value = config.windDirection;
+            document.getElementById('range-clouds').value = config.cloudCover;
+            document.getElementById('range-visibility').value = config.visibility;
+            document.getElementById('range-precip').value = config.precipIntensity;
+            document.getElementById('range-light').value = config.lightFreq;
+
+            updateUI();
+            initScene();
+        }
+
+        function updateWeatherHUD() {
+            document.getElementById('hud-location').textContent = realWeatherData.location;
+            document.getElementById('hud-temp').textContent =
+                realWeatherData.temperature ? `${realWeatherData.temperature.toFixed(1)}°C` : '--°C';
+            document.getElementById('hud-humidity').textContent =
+                realWeatherData.humidity ? `${realWeatherData.humidity}%` : '--%';
+            document.getElementById('hud-wind').textContent =
+                realWeatherData.windSpeed ? `${realWeatherData.windSpeed.toFixed(1)} km/h` : '-- km/h';
+            document.getElementById('hud-clouds').textContent =
+                realWeatherData.cloudCover ? `${realWeatherData.cloudCover}%` : '--%';
+            document.getElementById('hud-visibility').textContent =
+                realWeatherData.visibility ? `${realWeatherData.visibility.toFixed(1)} km` : '-- km';
+        }
+
+        function toggleAutoSync() {
+            const isEnabled = document.getElementById('auto-sync-toggle').checked;
+            const indicator = document.getElementById('auto-sync-indicator');
+
+            if (isEnabled) {
+                if (isDemoMode && currentDemoCity) {
+                    loadDemoCity(currentDemoCity);
+                } else {
+                    syncRealWeather();
+                }
+
+                autoSyncInterval = setInterval(() => {
+                    if (controlMode === 'auto') {
+                        if (isDemoMode && currentDemoCity) {
+                            loadDemoCity(currentDemoCity);
+                        } else {
+                            syncRealWeather();
+                        }
+                    }
+                }, 5 * 60 * 1000);
+
+                indicator.classList.add('active');
+                showMessage("🔄 Auto-sync enabled (every 5 min)");
+            } else {
+                if (autoSyncInterval) {
+                    clearInterval(autoSyncInterval);
+                    autoSyncInterval = null;
+                }
+                indicator.classList.remove('active');
+                showMessage("⏸️ Auto-sync disabled");
+            }
+        }
+
+        function toggleMenu() {
+            document.getElementById('menu-btn').classList.toggle('open');
+            document.getElementById('ui-panel').classList.toggle('open');
+        }
+
+        function setMode(mode) {
+            controlMode = mode;
+
+            document.getElementById('mode-auto').className = mode === 'auto' ? 'active' : '';
+            document.getElementById('mode-manual').className = mode === 'manual' ? 'active' : '';
+
+            const manualControls = document.getElementById('manual-controls');
+
+            if (mode === 'auto') {
+                manualControls.querySelectorAll('input[type="range"]').forEach(input => {
+                    input.disabled = true;
+                });
+                manualControls.querySelectorAll('button').forEach(btn => {
+                    if (!btn.classList.contains('active')) btn.style.opacity = '0.3';
+                });
+
+                if (realWeatherData.temperature) {
+                    applyRealWeatherData();
+                }
+
+                showMessage("🤖 AUTO mode - synced with real weather");
+            } else {
+                manualControls.querySelectorAll('input[type="range"]').forEach(input => {
+                    input.disabled = false;
+                });
+                manualControls.querySelectorAll('button').forEach(btn => {
+                    btn.style.opacity = '1';
+                });
+
+                showMessage("🎮 MANUAL mode - full control");
+            }
+        }
+
+        function updateUI() {
+            if (controlMode === 'manual') {
+                config.cloudCover = parseInt(document.getElementById('range-clouds').value);
+                config.temperature = parseInt(document.getElementById('range-temp').value);
+                config.humidity = parseInt(document.getElementById('range-humidity').value);
+                config.windSpeed = parseInt(document.getElementById('range-wind').value);
+                config.windDirection = parseInt(document.getElementById('range-winddir').value);
+                config.precipIntensity = parseInt(document.getElementById('range-precip').value);
+                config.visibility = parseInt(document.getElementById('range-visibility').value);
+                config.lightFreq = parseInt(document.getElementById('range-light').value);
+            }
+
+            config.cloudScale = parseInt(document.getElementById('range-cscale').value) / 100;
+            config.sharpness = parseInt(document.getElementById('range-sharpness').value);
+            config.shadowDepth = parseInt(document.getElementById('range-shadow').value) / 100;
+            config.evapSpeed = parseInt(document.getElementById('range-evap').value) / 100;
+
+            config.precipScale = 1.0 + (config.precipIntensity / 100);
+            config.lightScale = 1.5;
+            config.fogDensity = config.visibility < 1 ? 0.8 :
+                config.visibility < 5 ? 0.4 : 0;
+
+            isDebug = document.getElementById('debug-toggle').checked;
+            isInteractive = document.getElementById('interact-toggle').checked;
+
+            document.getElementById('val-clouds').textContent = config.cloudCover + "%";
+            document.getElementById('val-temp').textContent = config.temperature + "°C";
+            document.getElementById('val-humidity').textContent = config.humidity + "%";
+            document.getElementById('val-wind').textContent = config.windSpeed + " km/h";
+            document.getElementById('val-winddir').textContent = config.windDirection + "°";
+            document.getElementById('val-precip').textContent = config.precipIntensity + "%";
+            document.getElementById('val-visibility').textContent = config.visibility + " km";
+            document.getElementById('val-light').textContent = config.lightFreq + "%";
+            document.getElementById('val-cscale').textContent = config.cloudScale.toFixed(1) + "x";
+            document.getElementById('val-evap').textContent = config.evapSpeed.toFixed(1) + "x";
+            document.getElementById('val-sharpness').textContent = config.sharpness;
+            document.getElementById('val-shadow').textContent = Math.round(config.shadowDepth * 100) + "%";
+
+            ['spring', 'summer', 'autumn', 'winter'].forEach(id => {
+                const btn = document.getElementById(`season-${id}`);
+                if (btn) btn.className = (id === currentSeason ? 'active' : '');
+            });
+
+            ['day', 'sunset', 'night'].forEach(id => {
+                const btn = document.getElementById(`time-${id}`);
+                if (btn) btn.className = (id === timeOfDay ? 'active' : '');
+            });
+
+            const current = schemes[currentSeason];
+            if (timeOfDay === 'day') {
+                container.style.background = `linear-gradient(to bottom, ${current.day[0]}, ${current.day[1]})`;
+            } else if (timeOfDay === 'sunset') {
+                container.style.background = `linear-gradient(to bottom, ${current.sunset[0]}, ${current.sunset[1]})`;
+            } else {
+                container.style.background = `linear-gradient(to bottom, ${current.night[0]}, ${current.night[1]})`;
+            }
+        }
+
+        function initScene() {
+            if (animationId) cancelAnimationFrame(animationId);
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            clouds.forEach(c => c.destroy());
+            clouds = [];
+
+            if (config.cloudCover > 0) {
+                const count = Math.floor(config.cloudCover / 2.8) + 4;
+                for (let i = 0; i < count; i++) {
+                    clouds.push(new CloudInstance());
+                }
+            }
+
+            stars = timeOfDay === 'night'
+                ? Array.from({ length: 200 }, () => new Star())
+                : [];
+
+            const particleCount = Math.floor(config.precipIntensity * 7);
+            particles = Array.from({ length: particleCount }, () => new Particle(true));
+
+            fogParticles = config.fogDensity > 0
+                ? Array.from({ length: 30 }, () => new FogParticle())
+                : [];
+
+            animate();
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (timeOfDay === 'night') {
+                stars.forEach(s => {
+                    s.update();
+                    s.draw();
+                });
+            }
+
+            sunMoon.draw();
+
+            if (config.fogDensity > 0) {
+                fogParticles.forEach(f => {
+                    f.update();
+                    f.draw();
+                });
+            }
+
+            clouds = clouds.filter(c => !c.isDead);
+
+            const targetCount = Math.floor(config.cloudCover / 2.8) + 4;
+            if (clouds.length < targetCount && config.cloudCover > 0) {
+                const deficit = targetCount - clouds.length;
+                const spawnRate = Math.min(3, deficit);
+
+                for (let i = 0; i < spawnRate; i++) {
+                    if (clouds.length < targetCount) {
+                        clouds.push(new CloudInstance({ spawnAtEdge: true }));
+                    }
+                }
+            }
+
+            clouds.sort((a, b) => a.altitude - b.altitude).forEach(c => {
+                c.update();
+                c.draw();
+            });
+
+            if (config.precipIntensity > 0) {
+                const targetParticleCount = Math.floor(config.precipIntensity * 7);
+                while (particles.length < targetParticleCount) {
+                    particles.push(new Particle(true));
+                }
+                while (particles.length > targetParticleCount) {
+                    particles.pop();
+                }
+
+                particles.forEach(p => {
+                    p.update();
+                    p.draw();
+                });
+            }
+
+            if (config.lightFreq > 0 && Math.random() < (config.lightFreq / 2500) && lightningFlash <= 0) {
+                lightningFlash = 1.0;
+            }
+
+            if (lightningFlash > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${lightningFlash * 0.45})`;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                if (lightningFlash > 0.82) {
+                    ctx.save();
+                    drawFractalLightning(
+                        randRange(100, canvas.width - 100),
+                        -50,
+                        Math.PI / 2,
+                        14,
+                        12
+                    );
+                    ctx.restore();
+                }
+
+                lightningFlash -= 0.12;
+            }
+
+            if (isDebug) {
+                const overlay = document.getElementById('debug-overlay');
+                overlay.style.display = 'block';
+                const wind = windToVector(config.windDirection, config.windSpeed);
+                overlay.innerHTML = `
+                    <strong>SYSTEM DEBUG</strong><br>
+                    Clouds: ${clouds.length} / ${targetCount}<br>
+                    Particles: ${particles.length}<br>
+                    Fog: ${fogParticles.length}<br>
+                    <br>
+                    <strong>PHYSICS</strong><br>
+                    Wind Vector: (${wind.x.toFixed(1)}, ${wind.y.toFixed(1)})<br>
+                    Wind Dir: ${config.windDirection}° @ ${config.windSpeed} km/h<br>
+                    Temp: ${config.temperature}°C<br>
+                    Humidity: ${config.humidity}%<br>
+                    Visibility: ${config.visibility} km<br>
+                    Fog Density: ${(config.fogDensity * 100).toFixed(0)}%<br>
+                    <br>
+                    <strong>MODE</strong><br>
+                    Control: ${controlMode.toUpperCase()}<br>
+                    Demo: ${isDemoMode ? 'YES' : 'NO'}<br>
+                    Location: ${realWeatherData.location}<br>
+                    Last Sync: ${lastSyncTime ? lastSyncTime.toLocaleTimeString() : 'Never'}
+                `;
+            } else {
+                document.getElementById('debug-overlay').style.display = 'none';
+            }
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function setSeason(s) {
+            if (controlMode === 'manual') {
+                currentSeason = s;
+                updateUI();
+                initScene();
+            }
+        }
+
+        function setTime(t) {
+            if (controlMode === 'manual') {
+                timeOfDay = t;
+                updateUI();
+                initScene();
+            }
+        }
+
+        function resetToDefaults() {
+            config = {
+                cloudCover: 40,
+                temperature: 20,
+                humidity: 60,
+                windSpeed: 15,
+                windDirection: 90,
+                precipIntensity: 30,
+                visibility: 10,
+                lightFreq: 10,
+                cloudScale: 1.0,
+                sharpness: 150,
+                shadowDepth: 0.7,
+                evapSpeed: 1.5,
+                precipScale: 1.0,
+                lightScale: 1.5,
+                fogDensity: 0
+            };
+
+            currentSeason = 'summer';
+            timeOfDay = 'day';
+
+            document.getElementById('range-clouds').value = 40;
+            document.getElementById('range-temp').value = 20;
+            document.getElementById('range-humidity').value = 60;
+            document.getElementById('range-wind').value = 15;
+            document.getElementById('range-winddir').value = 90;
+            document.getElementById('range-precip').value = 30;
+            document.getElementById('range-visibility').value = 10;
+            document.getElementById('range-light').value = 10;
+            document.getElementById('range-cscale').value = 100;
+            document.getElementById('range-sharpness').value = 150;
+            document.getElementById('range-shadow').value = 70;
+            document.getElementById('range-evap').value = 150;
+
+            updateUI();
+            initScene();
+            showMessage("🔄 Reset to default settings");
+        }
+
+        let mouseMoveTimeout;
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            isMouseActive = true;
+
+            const cursor = document.getElementById('custom-cursor');
+            cursor.style.left = mouseX + 'px';
+            cursor.style.top = mouseY + 'px';
+
+            clearTimeout(mouseMoveTimeout);
+            mouseMoveTimeout = setTimeout(() => {
+                isMouseActive = false;
+            }, 2000);
+        });
+
+        canvas.addEventListener('mouseenter', () => {
+            document.getElementById('custom-cursor').style.display = 'block';
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            isMouseActive = false;
+            document.getElementById('custom-cursor').style.display = 'none';
+        });
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // 初期化
+        window.onload = () => {
+            updateUI();
+            initScene();
+
+            // 起動時に自動的に東京のデモを読み込む
+            setTimeout(() => {
+                showMessage("🌏 Loading Tokyo demo - Tap a city or GPS SYNC");
+                const tokyoBtn = document.querySelector('.demo-cities button');
+                if (tokyoBtn) tokyoBtn.click();
+            }, 1000);
+        };
+    </script>
+</body>
+
+</html>
